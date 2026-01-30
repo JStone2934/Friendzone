@@ -26,7 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
-class ScreenshotHelper(private val context: Context) {
+class ScreenshotHelper(private val context: Context, private val onScreenshotSuccess: (() -> Unit)? = null) {
     private var mediaProjection: MediaProjection? = null
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -173,6 +173,7 @@ class ScreenshotHelper(private val context: Context) {
                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
                     }
                     Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
+                    onScreenshotSuccess?.invoke()
                 }
             } else {
                 val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
@@ -193,6 +194,7 @@ class ScreenshotHelper(private val context: Context) {
                 context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
                 
                 Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
+                onScreenshotSuccess?.invoke()
             }
         } catch (e: Exception) {
             e.printStackTrace()

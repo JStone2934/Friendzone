@@ -16,6 +16,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 class FloatingWindowService : Service() {
@@ -23,6 +28,9 @@ class FloatingWindowService : Service() {
     private var floatingView: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var screenshotHelper: ScreenshotHelper? = null
+    private var toastView: TextView? = null
+    private var toastParams: WindowManager.LayoutParams? = null
+    private val handler = Handler(Looper.getMainLooper())
 
     companion object {
         private const val TAG = "FloatingWindowService"
@@ -75,20 +83,20 @@ class FloatingWindowService : Service() {
                 Log.d(TAG, "Initializing screenshot helper with media projection")
                 // 重新创建 screenshotHelper 并设置权限
                 screenshotHelper?.release()
-                screenshotHelper = ScreenshotHelper(this)
+                screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
                 screenshotHelper?.setMediaProjection(resultCode, data)
             } else {
                 Log.w(TAG, "No valid screen capture data received, resultCode=$resultCode, data=$data")
                 // 如果没有截屏权限，依然创建 helper（但不能截屏）
                 if (screenshotHelper == null) {
-                    screenshotHelper = ScreenshotHelper(this)
+                    screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
                 }
             }
         } ?: run {
             Log.w(TAG, "Intent is null in onStartCommand")
             // 如果 Intent 为空且 helper 未初始化，则创建它
             if (screenshotHelper == null) {
-                screenshotHelper = ScreenshotHelper(this)
+                screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
             }
         }
         
@@ -192,5 +200,66 @@ class FloatingWindowService : Service() {
         floatingView?.let {
             windowManager?.removeView(it)
         }
+        removeToastView()
+    }
+    
+    fun showScreenshotSuccess() {
+        handler.post {
+            try {
+                // 如果已经有提示在显示，先移除
+                removeToastView()
+                
+                // 创建文本视图 - 竖版排列、鲜红色、立体阴影效果
+                toastView = TextView(this).apply {
+                    text = "够\n钟"  // 竖版排列
+                    textSize = 120f  // 更大字体
+                    setTextColor(Color.parseColor("#FF0000"))  // 鲜红色
+                    typeface = Typeface.DEFAULT_BOLD
+                    setBackgroundColor(Color.TRANSPARENT)
+                    gravity = Gravity.CENTER
+                    setLineSpacing(0f, 0.9f)  // 调整行间距
+                    // 立体阴影效果
+                    setShadowLayer(12f, 6f, 6f, Color.parseColor("#880000"))  // 深红色阴影
+                }
+                
+                val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    WindowManager.LayoutParams.TYPE_PHONE
+                }
+                
+                toastParams = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    layoutType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.CENTER
+                }
+                
+                windowManager?.addView(toastView, toastParams)
+                
+                // 3秒后移除
+                handler.postDelayed({
+                    removeToastView()
+                }, 3000)
+                
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to show toast view", e)
+            }
+        }
+    }
+    
+    private fun removeToastView() {
+        toastView?.let {
+            try {
+                windowManager?.removeView(it)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to remove toast view", e)
+            }
+        }
+        toastView = null
     }
 }
