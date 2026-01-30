@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
@@ -19,6 +20,8 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -30,6 +33,9 @@ class FloatingWindowService : Service() {
     private var screenshotHelper: ScreenshotHelper? = null
     private var toastView: TextView? = null
     private var toastParams: WindowManager.LayoutParams? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var audioManager: AudioManager? = null
+    private var originalVolume: Int = 0
     private val handler = Handler(Looper.getMainLooper())
 
     companion object {
@@ -48,6 +54,7 @@ class FloatingWindowService : Service() {
         Log.d(TAG, "onCreate called")
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -241,10 +248,13 @@ class FloatingWindowService : Service() {
                 
                 windowManager?.addView(toastView, toastParams)
                 
-                // 3秒后移除
+                // 播放音乐（最大音量）
+                playTimesUpSound()
+                
+                // 5秒后移除文字（但音乐继续播放）
                 handler.postDelayed({
-                    removeToastView()
-                }, 3000)
+                    removeToastViewOnly()
+                }, 5000)
                 
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to show toast view", e)
@@ -252,7 +262,34 @@ class FloatingWindowService : Service() {
         }
     }
     
-    private fun removeToastView() {
+    private fun playTimesUpSound() {
+        try {
+            // 保存当前音量并设置为最大
+            audioManager?.let { am ->
+                originalVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
+            }
+            
+            // 停止之前的播放
+            mediaPlayer?.release()
+            
+            // 创建并播放音乐
+            mediaPlayer = MediaPlayer.create(this, R.raw.timesup_1).apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    // 恢复原来的音量
+                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+                }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to play sound", e)
+        }
+    }
+    
+    // 只移除文字，不停止音乐
+    private fun removeToastViewOnly() {
         toastView?.let {
             try {
                 windowManager?.removeView(it)
@@ -261,5 +298,19 @@ class FloatingWindowService : Service() {
             }
         }
         toastView = null
+    }
+    
+    private fun removeToastView() {
+        removeToastViewOnly()
+        
+        // 停止音乐并恢复音量
+        mediaPlayer?.let { mp ->
+            if (mp.isPlaying) {
+                mp.stop()
+            }
+            mp.release()
+            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+        }
+        mediaPlayer = null
     }
 }
