@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,27 +28,6 @@ class MainActivity : ComponentActivity() {
     
     companion object {
         private const val TAG = "MainActivity"
-        private const val PREFS_NAME = "friendzone_prefs"
-        private const val KEY_SCREEN_CAPTURE_GRANTED = "screen_capture_granted"
-        
-        fun isScreenCaptureGranted(context: Context): Boolean {
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_SCREEN_CAPTURE_GRANTED, false)
-        }
-        
-        fun getScreenCaptureData(context: Context): Pair<Int, Intent>? {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val granted = prefs.getBoolean(KEY_SCREEN_CAPTURE_GRANTED, false)
-            if (!granted) return null
-            
-            val resultCode = prefs.getInt("resultCode", -1)
-            val intentData = prefs.getString("intentData", null)
-            if (resultCode == -1 || intentData == null) return null
-            
-            // 注意：实际上Intent无法完美序列化到SharedPreferences
-            // 这里只是标记权限已授予，真实的Intent需要在Service中重新获取
-            return null
-        }
     }
     
     private val storagePermissionLauncher = registerForActivityResult(
@@ -69,50 +47,11 @@ class MainActivity : ComponentActivity() {
     ) { result ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (Settings.canDrawOverlays(this)) {
-                requestScreenCapturePermission()
+                checkAccessibilityAndStart()
             } else {
                 Toast.makeText(this, "需要悬浮窗权限才能显示悬浮按钮", Toast.LENGTH_LONG).show()
-                requestScreenCapturePermission()
+                checkAccessibilityAndStart()
             }
-        }
-    }
-    
-    private val screenCaptureLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        Log.d(TAG, "Screen capture result: resultCode=${result.resultCode}, data=${result.data}, RESULT_OK=$RESULT_OK")
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            // 保存截屏权限状态
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_SCREEN_CAPTURE_GRANTED, true)
-                .apply()
-            
-            Log.d(TAG, "Starting service with screen capture permission")
-            // 启动或更新Service
-            val intent = Intent(this, FloatingWindowService::class.java).apply {
-                action = FloatingWindowService.ACTION_UPDATE_SCREEN_CAPTURE
-                putExtra(FloatingWindowService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(FloatingWindowService.EXTRA_DATA, result.data)
-            }
-            Log.d(TAG, "Intent extras: resultCode=${result.resultCode}, data=$result.data")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
-            } else {
-                startService(intent)
-            }
-            Toast.makeText(this, "悬浮按钮已启动，点击可截屏", Toast.LENGTH_LONG).show()
-            finish() // 关闭Activity，返回桌面
-        } else {
-            Log.w(TAG, "Screen capture permission denied or cancelled")
-            Toast.makeText(this, "截屏权限被拒绝，悬浮按钮将无法截屏。\n点击按钮可重新申请权限。", Toast.LENGTH_LONG).show()
-            // 即使没有截屏权限也启动悬浮窗，但截屏功能将不可用
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_SCREEN_CAPTURE_GRANTED, false)
-                .apply()
-            startFloatingServiceWithoutCapture()
-            finish() // 关闭Activity
         }
     }
     
@@ -131,25 +70,7 @@ class MainActivity : ComponentActivity() {
         }
         
         Log.d(TAG, "MainActivity onCreate")
-        
-        // 检查是否需要重新申请截屏权限
-        val requestScreenCapture = intent?.getBooleanExtra("requestScreenCapture", false) ?: false
-        if (requestScreenCapture) {
-            Log.d(TAG, "Requesting screen capture permission again")
-            // 检查悬浮窗权限
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                if (Settings.canDrawOverlays(this)) {
-                    requestScreenCapturePermission()
-                } else {
-                    Toast.makeText(this, "需要先授予悬浮窗权限", Toast.LENGTH_SHORT).show()
-                    requestAllPermissions()
-                }
-            } else {
-                requestScreenCapturePermission()
-            }
-        } else {
-            requestAllPermissions()
-        }
+        requestAllPermissions()
     }
     
     private fun requestAllPermissions() {
@@ -190,25 +111,49 @@ class MainActivity : ComponentActivity() {
                 )
                 overlayPermissionLauncher.launch(intent)
             } else {
-                requestScreenCapturePermission()
+                checkAccessibilityAndStart()
             }
         } else {
-            requestScreenCapturePermission()
+            checkAccessibilityAndStart()
         }
     }
     
-    private fun requestScreenCapturePermission() {
-        val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+    private fun checkAccessibilityAndStart() {
+        if (!ScreenshotAccessibilityService.isServiceEnabled(this)) {
+            // 无障碍服务未开启，引导用户开启
+            Toast.makeText(this, "请在设置中开启 Friendzone 的无障碍服务以启用截图功能", Toast.LENGTH_LONG).show()
+            ScreenshotAccessibilityService.openAccessibilitySettings(this)
+        }
+        
+        // 无论无障碍服务是否开启，都启动悬浮窗服务
+        startFloatingService()
+        finish()
     }
     
-    private fun startFloatingServiceWithoutCapture() {
+    private fun startFloatingService() {
         val intent = Intent(this, FloatingWindowService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
             startService(intent)
         }
+        Toast.makeText(this, "悬浮按钮已启动", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+fun Greeting(name: String, modifier: Modifier = Modifier) {
+    Text(
+        text = "Hello $name!",
+        modifier = modifier
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+fun GreetingPreview() {
+    FriendzoneTheme {
+        Greeting("Android")
     }
 }
 

@@ -61,8 +61,7 @@ class ScreenshotHelper(private val context: Context, private val onScreenshotSuc
         Log.d(TAG, "takeScreenshot called, mediaProjection is null: ${mediaProjection == null}")
         if (mediaProjection == null) {
             Log.w(TAG, "Media projection is null, requesting permission again")
-            Toast.makeText(context, "正在重新申请截屏权限...", Toast.LENGTH_SHORT).show()
-            
+            // 静默请求权限，不显示Toast
             try {
                 // 打开MainActivity重新申请权限
                 val intent = Intent(context, MainActivity::class.java).apply {
@@ -207,6 +206,13 @@ class ScreenshotHelper(private val context: Context, private val onScreenshotSuc
         imageReader?.close()
         virtualDisplay = null
         imageReader = null
+        
+        // MediaProjection只能使用一次，使用后必须释放并重新请求
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mediaProjection?.unregisterCallback(projectionCallback)
+        }
+        mediaProjection?.stop()
+        mediaProjection = null
     }
     
     fun release() {
