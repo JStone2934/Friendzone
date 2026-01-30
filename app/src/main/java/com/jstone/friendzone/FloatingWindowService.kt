@@ -346,11 +346,13 @@ class FloatingWindowService : Service() {
             
             // 停止之前的播放
             mediaPlayer?.release()
+            mediaPlayer = null
             
             // 创建并播放音乐
             mediaPlayer = MediaPlayer.create(this, R.raw.timesup_1).apply {
                 setOnCompletionListener { mp ->
                     mp.release()
+                    mediaPlayer = null  // 清除引用
                     // 恢复原来的音量
                     audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
                 }
@@ -378,10 +380,18 @@ class FloatingWindowService : Service() {
         
         // 停止音乐并恢复音量
         mediaPlayer?.let { mp ->
-            if (mp.isPlaying) {
-                mp.stop()
+            try {
+                if (mp.isPlaying) {
+                    mp.stop()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "MediaPlayer state error", e)
             }
-            mp.release()
+            try {
+                mp.release()
+            } catch (e: Exception) {
+                Log.w(TAG, "MediaPlayer release error", e)
+            }
             audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
         }
         mediaPlayer = null
