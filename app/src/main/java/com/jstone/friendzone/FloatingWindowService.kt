@@ -216,50 +216,97 @@ class FloatingWindowService : Service() {
                 // 如果已经有提示在显示，先移除
                 removeToastView()
                 
-                // 创建文本视图 - 竖版排列、鲜红色、立体阴影效果
-                toastView = TextView(this).apply {
-                    text = "够\n钟"  // 竖版排列
-                    textSize = 120f  // 更大字体
-                    setTextColor(Color.parseColor("#FF0000"))  // 鲜红色
-                    typeface = Typeface.DEFAULT_BOLD
-                    setBackgroundColor(Color.TRANSPARENT)
-                    gravity = Gravity.CENTER
-                    setLineSpacing(0f, 0.9f)  // 调整行间距
-                    // 立体阴影效果
-                    setShadowLayer(12f, 6f, 6f, Color.parseColor("#880000"))  // 深红色阴影
-                }
+                // 第一阶段：显示蓝色"分析中。。。"3秒
+                showAnalyzingText()
                 
-                val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    WindowManager.LayoutParams.TYPE_PHONE
-                }
-                
-                toastParams = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    layoutType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.CENTER
-                }
-                
-                windowManager?.addView(toastView, toastParams)
-                
-                // 播放音乐（最大音量）
-                playTimesUpSound()
-                
-                // 5秒后移除文字（但音乐继续播放）
+                // 3秒后进入第二阶段
                 handler.postDelayed({
-                    removeToastViewOnly()
-                }, 5000)
+                    showTimesUpText()
+                }, 3000)
                 
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to show toast view", e)
             }
         }
+    }
+    
+    private fun showAnalyzingText() {
+        // 创建蓝色"分析中。。。"文本
+        toastView = TextView(this).apply {
+            text = "分\n析\n中\n。\n。\n。"  // 竖版排列
+            textSize = 80f
+            setTextColor(Color.parseColor("#0066FF"))  // 蓝色
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 0.7f)  // 调整行间距
+            // 立体阴影效果
+            setShadowLayer(10f, 5f, 5f, Color.parseColor("#003388"))  // 深蓝色阴影
+        }
+        
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        
+        toastParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        
+        windowManager?.addView(toastView, toastParams)
+    }
+    
+    private fun showTimesUpText() {
+        // 先移除"分析中"文字
+        removeToastViewOnly()
+        
+        // 创建红色"够钟"文本
+        toastView = TextView(this).apply {
+            text = "够\n钟"  // 竖版排列
+            textSize = 120f  // 更大字体
+            setTextColor(Color.parseColor("#FF0000"))  // 鲜红色
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 0.9f)  // 调整行间距
+            // 立体阴影效果
+            setShadowLayer(12f, 6f, 6f, Color.parseColor("#880000"))  // 深红色阴影
+        }
+        
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        
+        toastParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        
+        windowManager?.addView(toastView, toastParams)
+        
+        // 播放音乐（最大音量）
+        playTimesUpSound()
+        
+        // 5秒后移除文字（但音乐继续播放）
+        handler.postDelayed({
+            removeToastViewOnly()
+        }, 5000)
     }
     
     private fun playTimesUpSound() {
