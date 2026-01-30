@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -21,14 +22,77 @@ class FloatingWindowService : Service() {
     private var windowManager: WindowManager? = null
     private var floatingView: View? = null
     private var params: WindowManager.LayoutParams? = null
+    private var screenshotHelper: ScreenshotHelper? = null
+
+    companion object {
+        private const val TAG = "FloatingWindowService"
+        private const val NOTIFICATION_ID = 1
+        private const val CHANNEL_ID = "FloatingWindowChannel"
+        const val ACTION_UPDATE_SCREEN_CAPTURE = "com.jstone.friendzone.UPDATE_SCREEN_CAPTURE"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_DATA = "data"
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        Log.d(TAG, "onCreate called")
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
-        showFloatingWindow()
+    }
+    
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.d(TAG, "===== onStartCommand called =====")
+        Log.d(TAG, "intent is null: ${intent == null}")
+        Log.d(TAG, "action: ${intent?.action}")
+        Log.d(TAG, "intent extras: ${intent?.extras?.keySet()?.joinToString()}")
+        
+        // 如果悬浮窗还未显示，则显示它
+        if (floatingView == null) {
+            Log.d(TAG, "Showing floating window")
+            showFloatingWindow()
+        } else {
+            Log.d(TAG, "Floating window already shown")
+        }
+        
+        // 处理截屏权限数据
+        intent?.let {
+            val resultCode = it.getIntExtra(EXTRA_RESULT_CODE, Int.MIN_VALUE)
+            Log.d(TAG, "resultCode from intent: $resultCode")
+            
+            val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                it.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                it.getParcelableExtra<Intent>(EXTRA_DATA)
+            }
+            
+            Log.d(TAG, "data is null: ${data == null}")
+            
+            // RESULT_OK 在 Android 中的值就是 -1，所以只检查 data 是否为空
+            if (data != null && resultCode != Int.MIN_VALUE) {
+                Log.d(TAG, "Initializing screenshot helper with media projection")
+                // 重新创建 screenshotHelper 并设置权限
+                screenshotHelper?.release()
+                screenshotHelper = ScreenshotHelper(this)
+                screenshotHelper?.setMediaProjection(resultCode, data)
+            } else {
+                Log.w(TAG, "No valid screen capture data received, resultCode=$resultCode, data=$data")
+                // 如果没有截屏权限，依然创建 helper（但不能截屏）
+                if (screenshotHelper == null) {
+                    screenshotHelper = ScreenshotHelper(this)
+                }
+            }
+        } ?: run {
+            Log.w(TAG, "Intent is null in onStartCommand")
+            // 如果 Intent 为空且 helper 未初始化，则创建它
+            if (screenshotHelper == null) {
+                screenshotHelper = ScreenshotHelper(this)
+            }
+        }
+        
+        return START_STICKY
     }
 
     private fun createNotificationChannel() {
@@ -112,11 +176,8 @@ class FloatingWindowService : Service() {
                     val deltaX = event.rawX - initialTouchX
                     val deltaY = event.rawY - initialTouchY
                     if (deltaX * deltaX + deltaY * deltaY < 25) {
-                        // 点击事件
-                        val intent = Intent(this, MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        }
-                        startActivity(intent)
+                        // 点击事件 - 截图
+                        screenshotHelper?.takeScreenshot()
                     }
                     true
                 }
@@ -127,13 +188,9 @@ class FloatingWindowService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        screenshotHelper?.release()
         floatingView?.let {
             windowManager?.removeView(it)
         }
-    }
-
-    companion object {
-        private const val NOTIFICATION_ID = 1
-        private const val CHANNEL_ID = "FloatingWindowChannel"
     }
 }
