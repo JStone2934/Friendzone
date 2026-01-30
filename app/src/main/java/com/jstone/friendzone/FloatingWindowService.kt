@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,13 +26,14 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import com.bumptech.glide.Glide
 
 class FloatingWindowService : Service() {
     private var windowManager: WindowManager? = null
     private var floatingView: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var screenshotHelper: ScreenshotHelper? = null
-    private var toastView: TextView? = null
+    private var toastView: View? = null  // 改为View类型，可以是TextView或ImageView
     private var toastParams: WindowManager.LayoutParams? = null
     private var mediaPlayer: MediaPlayer? = null
     private var audioManager: AudioManager? = null
@@ -268,18 +270,12 @@ class FloatingWindowService : Service() {
         // 先移除"分析中"文字
         removeToastViewOnly()
         
-        // 创建红色"够钟"文本
-        toastView = TextView(this).apply {
-            text = "够\n钟"  // 竖版排列
-            textSize = 120f  // 更大字体
-            setTextColor(Color.parseColor("#FF0000"))  // 鲜红色
-            typeface = Typeface.DEFAULT_BOLD
+        // 创建ImageView用于显示GIF
+        val imageView = ImageView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 0.9f)  // 调整行间距
-            // 立体阴影效果
-            setShadowLayer(12f, 6f, 6f, Color.parseColor("#880000"))  // 深红色阴影
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
+        toastView = imageView
         
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -287,9 +283,13 @@ class FloatingWindowService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         
+        // 设置GIF显示大小（可以根据需要调整）
+        val displayMetrics = resources.displayMetrics
+        val gifSize = (displayMetrics.widthPixels * 0.8).toInt()  // 屏幕宽度的80%
+        
         toastParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            gifSize,
+            gifSize,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -300,13 +300,19 @@ class FloatingWindowService : Service() {
         
         windowManager?.addView(toastView, toastParams)
         
+        // 使用Glide加载并播放GIF
+        Glide.with(this)
+            .asGif()
+            .load(R.raw.n10)
+            .into(imageView)
+        
         // 播放音乐（最大音量）
         playTimesUpSound()
         
-        // 5秒后移除文字（但音乐继续播放）
+        // 5秒后移除GIF（但音乐继续播放）
         handler.postDelayed({
             removeToastViewOnly()
-        }, 5000)
+        }, 6000)
     }
     
     private fun playTimesUpSound() {
