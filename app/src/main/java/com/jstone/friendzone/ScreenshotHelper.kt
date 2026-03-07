@@ -1,6 +1,5 @@
 package com.jstone.friendzone
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,18 +10,13 @@ import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
-import java.io.File
-import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
 class ScreenshotHelper(private val context: Context, private val onBitmapReady: ((Bitmap) -> Unit)? = null) {
@@ -132,7 +126,7 @@ class ScreenshotHelper(private val context: Context, private val onBitmapReady: 
                 if (image != null) {
                     val bitmap = imageToBitmap(image)
                     image.close()
-                    saveBitmap(bitmap)
+                    onBitmapReady?.invoke(bitmap)
                 } else {
                     Toast.makeText(context, "截图失败", Toast.LENGTH_SHORT).show()
                 }
@@ -159,50 +153,6 @@ class ScreenshotHelper(private val context: Context, private val onBitmapReady: 
 
         return if (rowPadding == 0) bitmap
         else Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
-    }
-
-    private fun saveBitmap(bitmap: Bitmap) {
-        try {
-            val timestamp = System.currentTimeMillis()
-            val filename = "Screenshot_$timestamp.png"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Screenshots")
-                }
-                val uri: Uri? = context.contentResolver.insert(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues
-                )
-                uri?.let {
-                    context.contentResolver.openOutputStream(it)?.use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    }
-                    Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
-                    onBitmapReady?.invoke(bitmap)
-                }
-            } else {
-                val screenshotsDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "Screenshots"
-                )
-                if (!screenshotsDir.exists()) screenshotsDir.mkdirs()
-                val file = File(screenshotsDir, filename)
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DATA, file.absolutePath)
-                }
-                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
-                onBitmapReady?.invoke(bitmap)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(context, "保存截图失败: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
     }
 
     // 只释放 VirtualDisplay/ImageReader，保留 MediaProjection
