@@ -1,8 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="#80B71C1C" />
-    <size
-        android:width="60dp"
-        android:height="60dp" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 底层阴影，营造立体感 -->
+    <item
+        android:left="4dp"
+        android:top="6dp">
+        <shape android:shape="oval">
+            <solid android:color="#40000000" />
+            <size android:width="60dp" android:height="60dp" />
+        </shape>
+    </item>
+
+    <!-- 主体：鲜红色圆形，径向渐变从亮红到深红 -->
+    <item
+        android:bottom="4dp"
+        android:right="4dp">
+        <shape android:shape="oval">
+            <gradient
+                android:centerX="0.4"
+                android:centerY="0.35"
+                android:endColor="#C00000"
+                android:gradientRadius="120%"
+                android:startColor="#FF6B6B"
+                android:type="radial" />
+            <size android:width="60dp" android:height="60dp" />
+        </shape>
+    </item>
+
+    <!-- 高光：左上角白色椭圆，模拟光泽反射 -->
+    <item
+        android:bottom="30dp"
+        android:left="10dp"
+        android:right="30dp"
+        android:top="10dp">
+        <shape android:shape="oval">
+            <solid android:color="#60FFFFFF" />
+        </shape>
+    </item>
+
+</layer-list>
