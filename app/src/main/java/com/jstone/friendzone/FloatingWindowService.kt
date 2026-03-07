@@ -266,16 +266,21 @@ class FloatingWindowService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
 
+        imageView.alpha = 0f
         windowManager?.addView(toastView, toastParams)
+        imageView.animate().alpha(1f).setDuration(1500).start()
 
         Glide.with(this).load(R.raw.flower).into(imageView)
 
         playFlowerSound()
 
+        // 5秒后开始淡出（1秒动画），6秒时移除
         handler.postDelayed({
-            removeToastViewOnly()
-            removeScoreView()
-        }, 6000)
+            imageView.animate().alpha(0f).setDuration(1000).withEndAction {
+                removeToastViewOnly()
+                removeScoreView()
+            }.start()
+        }, 5000)
     }
 
     private fun playFlowerSound() {
@@ -456,7 +461,7 @@ class FloatingWindowService : Service() {
             mediaPlayer = null
             
             // 创建并播放音乐
-            mediaPlayer = MediaPlayer.create(this, R.raw.timesup_1).apply {
+            mediaPlayer = MediaPlayer.create(this, R.raw.timesup_cut).apply {
                 setOnCompletionListener { mp ->
                     mp.release()
                     mediaPlayer = null
