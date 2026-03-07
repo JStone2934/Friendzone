@@ -406,6 +406,7 @@ class FloatingWindowService : Service() {
         try {
             mediaPlayer?.release()
             mediaPlayer = null
+            applyPassionVolume()
             mediaPlayer = MediaPlayer.create(this, R.raw.showflower).apply {
                 setOnCompletionListener { mp ->
                     mp.release()
@@ -543,14 +544,26 @@ class FloatingWindowService : Service() {
         handler.postDelayed({ removeToastViewOnly() }, 6000)
     }
     
+    private fun isPassionMode(): Boolean =
+        getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(MainActivity.KEY_PASSION_MODE, false)
+
+    private fun applyPassionVolume() {
+        if (isPassionMode()) {
+            val am = audioManager ?: return
+            val current = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putInt(MainActivity.KEY_ORIGINAL_VOLUME, current).apply()
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, max, 0)
+        }
+    }
+
     private fun playTimesUpSound() {
         try {
-            
-            // 停止之前的播放
             mediaPlayer?.release()
             mediaPlayer = null
-            
-            // 创建并播放音乐
+            applyPassionVolume()
             mediaPlayer = MediaPlayer.create(this, R.raw.timesup_cut).apply {
                 setOnCompletionListener { mp ->
                     mp.release()

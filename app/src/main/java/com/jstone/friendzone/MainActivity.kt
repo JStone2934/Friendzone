@@ -16,13 +16,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.media.AudioManager
 import androidx.core.content.ContextCompat
 import com.jstone.friendzone.ui.theme.FriendzoneTheme
 
@@ -30,6 +34,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        const val PREFS_NAME = "friendzone_prefs"
+        const val KEY_PASSION_MODE = "passion_mode"
+        const val KEY_ORIGINAL_VOLUME = "original_volume"
     }
 
     private val storagePermissionLauncher = registerForActivityResult(
@@ -60,26 +67,40 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "需要截图权限才能使用此功能", Toast.LENGTH_LONG).show()
             startFloatingService(null, null)
         }
-        finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
         setContent {
             FriendzoneTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
+                var passionMode by remember {
+                    mutableStateOf(prefs.getBoolean(KEY_PASSION_MODE, false))
                 }
+
+                ControlPanel(
+                    passionMode = passionMode,
+                    onPassionModeChange = { enabled ->
+                        if (!enabled) {
+                            val savedVol = prefs.getInt(KEY_ORIGINAL_VOLUME, -1)
+                            if (savedVol >= 0) {
+                                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, savedVol, 0)
+                                prefs.edit().remove(KEY_ORIGINAL_VOLUME).apply()
+                            }
+                        }
+                        passionMode = enabled
+                        prefs.edit().putBoolean(KEY_PASSION_MODE, enabled).apply()
+                    }
+                )
             }
         }
 
         Log.d(TAG, "MainActivity onCreate")
 
-        // 如果是被 ScreenshotHelper 重新拉起来补授权的
         if (intent.getBooleanExtra("requestScreenCapture", false)) {
             requestScreenCapturePermission()
             return
@@ -148,17 +169,131 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
+fun ControlPanel(
+    passionMode: Boolean,
+    onPassionModeChange: (Boolean) -> Unit
+) {
+    val bgColor = Color(0xFF0D0D1A)
+    val cardColor = Color(0xFF1A1A2E)
+    val accentColor = Color(0xFF7B61FF)
+    val textPrimary = Color(0xFFF0F0F0)
+    val textSecondary = Color(0xFF9090A0)
+
+    Surface(modifier = Modifier.fillMaxSize(), color = bgColor) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(top = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            // 标题
+            Column {
+                Text(
+                    text = "Friendzone",
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary
+                )
+                Text(
+                    text = "够钟了吗？",
+                    fontSize = 14.sp,
+                    color = textSecondary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            HorizontalDivider(color = Color(0xFF2A2A3E), thickness = 1.dp)
+
+            // 深情模式开关
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = cardColor)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "深情模式",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textPrimary
+                        )
+                        Text(
+                            text = "播放 BGM 时自动将音量调至最大",
+                            fontSize = 13.sp,
+                            color = textSecondary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    Switch(
+                        checked = passionMode,
+                        onCheckedChange = onPassionModeChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = accentColor,
+                            uncheckedThumbColor = textSecondary,
+                            uncheckedTrackColor = Color(0xFF2A2A3E)
+                        )
+                    )
+                }
+            }
+
+            // 功能介绍卡片
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = cardColor)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "使用说明",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary
+                    )
+                    FeatureItem(
+                        icon = "🔘",
+                        text = "启动应用后，屏幕上会出现一个悬浮按钮",
+                        textColor = textSecondary
+                    )
+                    FeatureItem(
+                        icon = "📸",
+                        text = "打开聊天界面，点击悬浮按钮即可截图分析",
+                        textColor = textSecondary
+                    )
+                    FeatureItem(
+                        icon = "🤖",
+                        text = "AI 将自动判断你是否已被对方划入朋友区",
+                        textColor = textSecondary
+                    )
+                    FeatureItem(
+                        icon = "💀",
+                        text = "分数越高，代表你离朋友区越近……够钟了",
+                        textColor = textSecondary
+                    )
+                }
+            }
+        }
+    }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun GreetingPreview() {
-    FriendzoneTheme {
-        Greeting("Android")
+private fun FeatureItem(icon: String, text: String, textColor: Color) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(text = icon, fontSize = 15.sp)
+        Text(text = text, fontSize = 14.sp, color = textColor, lineHeight = 20.sp)
     }
 }
