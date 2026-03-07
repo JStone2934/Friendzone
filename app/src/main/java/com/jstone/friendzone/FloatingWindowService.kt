@@ -37,7 +37,6 @@ class FloatingWindowService : Service() {
     private var toastParams: WindowManager.LayoutParams? = null
     private var mediaPlayer: MediaPlayer? = null
     private var audioManager: AudioManager? = null
-    private var originalVolume: Int = 0
     private val handler = Handler(Looper.getMainLooper())
 
     companion object {
@@ -181,6 +180,9 @@ class FloatingWindowService : Service() {
                     initialY = params?.y ?: 0
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
+                    // 按下：内层圆形缩小到 80%
+                    val btn = floatingView?.findViewById<View>(R.id.floating_button)
+                    btn?.animate()?.scaleX(0.8f)?.scaleY(0.8f)?.setDuration(80)?.start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -190,6 +192,12 @@ class FloatingWindowService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    // 抬起：先超弹到 115%，再回到原始大小
+                    val btn = floatingView?.findViewById<View>(R.id.floating_button)
+                    btn?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.setDuration(100)
+                        ?.withEndAction {
+                            btn.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                        }?.start()
                     val deltaX = event.rawX - initialTouchX
                     val deltaY = event.rawY - initialTouchY
                     if (deltaX * deltaX + deltaY * deltaY < 25) {
@@ -316,12 +324,6 @@ class FloatingWindowService : Service() {
     
     private fun playTimesUpSound() {
         try {
-            // 保存当前音量并设置为最大
-            audioManager?.let { am ->
-                originalVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
-            }
             
             // 停止之前的播放
             mediaPlayer?.release()
@@ -331,9 +333,7 @@ class FloatingWindowService : Service() {
             mediaPlayer = MediaPlayer.create(this, R.raw.timesup_1).apply {
                 setOnCompletionListener { mp ->
                     mp.release()
-                    mediaPlayer = null  // 清除引用
-                    // 恢复原来的音量
-                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+                    mediaPlayer = null
                 }
                 start()
             }
@@ -371,7 +371,6 @@ class FloatingWindowService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "MediaPlayer release error", e)
             }
-            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
         }
         mediaPlayer = null
     }
