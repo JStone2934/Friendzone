@@ -224,15 +224,73 @@ class FloatingWindowService : Service() {
     }
     
     private fun onBitmapReady(bitmap: Bitmap) {
-        // 立刻显示"分析中..."，等API返回后再一起显示GIF和分数
+        // 立刻显示"分析中..."，等API返回后再一起显示结果和分数
         removeToastView()
         showAnalyzingText()
 
         visionApiClient?.analyze(bitmap) { score ->
             handler.post {
-                showTimesUpText()  // 显示GIF + 播放音乐
+                val numericScore = score?.trim()?.toIntOrNull()
+                if (numericScore != null && numericScore < 30) {
+                    showFlowerResult()
+                } else {
+                    showTimesUpText()  // 显示GIF + 播放音乐
+                }
                 showScore(score)   // 同时显示分数
             }
+        }
+    }
+
+    private fun showFlowerResult() {
+        removeToastViewOnly()
+
+        val imageView = ImageView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        toastView = imageView
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val displayMetrics = resources.displayMetrics
+        val imgSize = (displayMetrics.widthPixels * 0.8).toInt()
+
+        toastParams = WindowManager.LayoutParams(
+            imgSize, imgSize, layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+
+        windowManager?.addView(toastView, toastParams)
+
+        Glide.with(this).load(R.raw.flower).into(imageView)
+
+        playFlowerSound()
+
+        handler.postDelayed({
+            removeToastViewOnly()
+            removeScoreView()
+        }, 6000)
+    }
+
+    private fun playFlowerSound() {
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = null
+            mediaPlayer = MediaPlayer.create(this, R.raw.showflower).apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    mediaPlayer = null
+                }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to play flower sound", e)
         }
     }
 
