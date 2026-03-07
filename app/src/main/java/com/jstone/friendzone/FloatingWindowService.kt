@@ -350,11 +350,12 @@ class FloatingWindowService : Service() {
         visionApiClient?.analyze(bitmap) { score ->
             handler.post {
                 stopLoadingAnimation()
-                val numericScore = score?.trim()?.toIntOrNull()
-                if (numericScore != null && numericScore < 30) {
-                    showFlowerResult()
-                } else {
-                    showTimesUpText()
+                val trimmed = score?.trim()
+                val numericScore = trimmed?.toIntOrNull()
+                when {
+                    trimmed == null || trimmed.equals("NA", ignoreCase = true) -> showNaResult()
+                    numericScore != null && numericScore < 30 -> showFlowerResult()
+                    else -> showTimesUpText()
                 }
             }
         }
@@ -472,53 +473,74 @@ class FloatingWindowService : Service() {
         windowManager?.addView(toastView, toastParams)
     }
     
+    private fun showNaResult() {
+        showGifResult(R.raw.na)
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+
+        val gifSize = (resources.displayMetrics.widthPixels * 0.8).toInt()
+        val marginPx = (16 * resources.displayMetrics.density).toInt()
+
+        val captionView = TextView(this).apply {
+            text = "聊天在哪呢.....？"
+            textSize = 36f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(8f, 3f, 3f, Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+        }
+
+        val captionParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            y = gifSize / 2 + marginPx
+        }
+
+        windowManager?.addView(captionView, captionParams)
+        handler.postDelayed({
+            try { windowManager?.removeView(captionView) } catch (e: Exception) { }
+        }, 6000)
+    }
+
     private fun showTimesUpText() {
-        // 先移除"分析中"文字
+        showGifResult(R.raw.n10)
+        playTimesUpSound()
+    }
+
+    private fun showGifResult(gifRes: Int) {
         removeToastViewOnly()
-        
-        // 创建ImageView用于显示GIF
+
         val imageView = ImageView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         toastView = imageView
-        
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-        
-        // 设置GIF显示大小（可以根据需要调整）
-        val displayMetrics = resources.displayMetrics
-        val gifSize = (displayMetrics.widthPixels * 0.8).toInt()  // 屏幕宽度的80%
-        
+        else WindowManager.LayoutParams.TYPE_PHONE
+
+        val gifSize = (resources.displayMetrics.widthPixels * 0.8).toInt()
+
         toastParams = WindowManager.LayoutParams(
-            gifSize,
-            gifSize,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            gifSize, gifSize, layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-        }
-        
+        ).apply { gravity = Gravity.CENTER }
+
         windowManager?.addView(toastView, toastParams)
-        
-        // 使用Glide加载并播放GIF
-        Glide.with(this)
-            .asGif()
-            .load(R.raw.n10)
-            .into(imageView)
-        
-        // 播放音乐（最大音量）
-        playTimesUpSound()
-        
-        // 6秒后移除GIF（但音乐继续播放）
-        handler.postDelayed({
-            removeToastViewOnly()
-        }, 6000)
+
+        Glide.with(this).asGif().load(gifRes).into(imageView)
+
+        handler.postDelayed({ removeToastViewOnly() }, 6000)
     }
     
     private fun playTimesUpSound() {

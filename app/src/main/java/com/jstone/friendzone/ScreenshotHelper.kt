@@ -107,7 +107,22 @@ class ScreenshotHelper(private val context: Context, private val onBitmapReady: 
         }
 
         if (virtualDisplay == null || imageReader == null) {
-            setupVirtualDisplay()
+            try {
+                setupVirtualDisplay()
+            } catch (e: SecurityException) {
+                Log.e(TAG, "MediaProjection expired, requesting new permission", e)
+                mediaProjection = null
+                try {
+                    val intent = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra("requestScreenCapture", true)
+                    }
+                    context.startActivity(intent)
+                } catch (ex: Exception) {
+                    Log.e(TAG, "Failed to start activity for permission request", ex)
+                }
+                return
+            }
         }
 
         // 等一帧刷新再取图
