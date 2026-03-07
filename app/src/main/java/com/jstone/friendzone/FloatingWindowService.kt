@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioManager
@@ -37,6 +38,8 @@ class FloatingWindowService : Service() {
     private var toastParams: WindowManager.LayoutParams? = null
     private var mediaPlayer: MediaPlayer? = null
     private var audioManager: AudioManager? = null
+    private var visionApiClient: VisionApiClient? = null
+    private var scoreView: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     companion object {
@@ -56,6 +59,7 @@ class FloatingWindowService : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        visionApiClient = VisionApiClient(BuildConfig.ARK_API_KEY)
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -91,20 +95,20 @@ class FloatingWindowService : Service() {
                 Log.d(TAG, "Initializing screenshot helper with media projection")
                 // 重新创建 screenshotHelper 并设置权限
                 screenshotHelper?.release()
-                screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
+                screenshotHelper = ScreenshotHelper(this) { bitmap -> onBitmapReady(bitmap) }
                 screenshotHelper?.setMediaProjection(resultCode, data)
             } else {
                 Log.w(TAG, "No valid screen capture data received, resultCode=$resultCode, data=$data")
                 // 如果没有截屏权限，依然创建 helper（但不能截屏）
                 if (screenshotHelper == null) {
-                    screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
+                    screenshotHelper = ScreenshotHelper(this) { bitmap -> onBitmapReady(bitmap) }
                 }
             }
         } ?: run {
             Log.w(TAG, "Intent is null in onStartCommand")
             // 如果 Intent 为空且 helper 未初始化，则创建它
             if (screenshotHelper == null) {
-                screenshotHelper = ScreenshotHelper(this) { showScreenshotSuccess() }
+                screenshotHelper = ScreenshotHelper(this) { bitmap -> onBitmapReady(bitmap) }
             }
         }
         
@@ -219,6 +223,69 @@ class FloatingWindowService : Service() {
         removeToastView()
     }
     
+    private fun onBitmapReady(bitmap: Bitmap) {
+        // 立刻显示"分析中..."，等API返回后再一起显示GIF和分数
+        removeToastView()
+        showAnalyzingText()
+
+        visionApiClient?.analyze(bitmap) { score ->
+            handler.post {
+                showTimesUpText()  // 显示GIF + 播放音乐
+                showScore(score)   // 同时显示分数
+            }
+        }
+    }
+
+    private fun showScore(score: String?) {
+        removeScoreView()
+
+        val displayText = score ?: "分析失败"
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val gifSize = (resources.displayMetrics.widthPixels * 0.8).toInt()
+        val marginPx = (20 * resources.displayMetrics.density).toInt()
+
+        scoreView = TextView(this).apply {
+            text = displayText
+            textSize = 80f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(10f, 5f, 5f, Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+        }
+
+        val scoreParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            y = gifSize / 2 + marginPx
+        }
+
+        windowManager?.addView(scoreView, scoreParams)
+
+        // 兜底：15秒后移除（正常情况下GIF的6s回调会先移除它）
+        handler.postDelayed({ removeScoreView() }, 15_000)
+    }
+
+    private fun removeScoreView() {
+        scoreView?.let {
+            try { windowManager?.removeView(it) } catch (e: Exception) {
+                Log.e(TAG, "Error removing score view", e)
+            }
+        }
+        scoreView = null
+    }
+
     fun showScreenshotSuccess() {
         handler.post {
             try {
@@ -316,9 +383,10 @@ class FloatingWindowService : Service() {
         // 播放音乐（最大音量）
         playTimesUpSound()
         
-        // 5秒后移除GIF（但音乐继续播放）
+        // 6秒后移除GIF和分数（但音乐继续播放）
         handler.postDelayed({
             removeToastViewOnly()
+            removeScoreView()
         }, 6000)
     }
     
@@ -356,6 +424,7 @@ class FloatingWindowService : Service() {
     
     private fun removeToastView() {
         removeToastViewOnly()
+        removeScoreView()
         
         // 停止音乐并恢复音量
         mediaPlayer?.let { mp ->
