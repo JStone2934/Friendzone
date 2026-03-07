@@ -26,8 +26,13 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import androidx.core.app.NotificationCompat
 import com.bumptech.glide.Glide
+import kotlin.math.cos
+import kotlin.math.sin
 
 class FloatingWindowService : Service() {
     private var windowManager: WindowManager? = null
@@ -41,6 +46,35 @@ class FloatingWindowService : Service() {
     private var visionApiClient: VisionApiClient? = null
     private var scoreView: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
+
+    // 加载动画相关
+    private var isLoading = false
+    private var loadingAngle = 0.0
+    private var originalX = 0
+    private var originalY = 0
+    private var loadingTextView: TextView? = null
+    private var loadingDotCount = 0
+    private val loadingTextRunnable = object : Runnable {
+        override fun run() {
+            if (!isLoading) return
+            loadingDotCount = (loadingDotCount % 6) + 1
+            loadingTextView?.text = "分析中" + ".".repeat(loadingDotCount)
+            handler.postDelayed(this, 300)
+        }
+    }
+    private val loadingRunnable = object : Runnable {
+        override fun run() {
+            if (!isLoading) return
+            val metrics = resources.displayMetrics
+            val btnSize = (84 * metrics.density).toInt()  // 60dp button + 12dp padding * 2
+            val radius = (90 * metrics.density).toInt()
+            params?.x = metrics.widthPixels / 2 - btnSize / 2 + (radius * cos(loadingAngle)).toInt()
+            params?.y = metrics.heightPixels / 2 - btnSize / 2 + (radius * sin(loadingAngle)).toInt()
+            try { windowManager?.updateViewLayout(floatingView, params) } catch (e: Exception) { }
+            loadingAngle += 0.07
+            handler.postDelayed(this, 16)
+        }
+    }
 
     companion object {
         private const val TAG = "FloatingWindowService"
@@ -223,20 +257,107 @@ class FloatingWindowService : Service() {
         removeToastView()
     }
     
+    private fun startLoadingAnimation() {
+        isLoading = true
+        originalX = params?.x ?: 0
+        originalY = params?.y ?: 0
+
+        val metrics = resources.displayMetrics
+        val btnSize = (84 * metrics.density).toInt()
+        val radius = (90 * metrics.density).toInt()
+        val startX = originalX
+        val startY = originalY
+        // 入场目标：圆周起点 (angle=0)
+        val targetX = metrics.widthPixels / 2 - btnSize / 2 + radius
+        val targetY = metrics.heightPixels / 2 - btnSize / 2
+
+        // 显示"分析中"文字（位于屏幕中心偏下）
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+
+        val textOffsetY = (metrics.heightPixels * 0.15).toInt()
+        loadingTextView = TextView(this).apply {
+            text = "分析中."
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(8f, 3f, 3f, Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
+            gravity = Gravity.CENTER
+        }
+        val textParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            y = textOffsetY
+        }
+        windowManager?.addView(loadingTextView, textParams)
+        loadingDotCount = 0
+        handler.post(loadingTextRunnable)
+
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 400
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                params?.x = (startX + (targetX - startX) * t).toInt()
+                params?.y = (startY + (targetY - startY) * t).toInt()
+                try { windowManager?.updateViewLayout(floatingView, params) } catch (e: Exception) { }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (isLoading) {
+                        loadingAngle = 0.0
+                        handler.post(loadingRunnable)
+                    }
+                }
+            })
+        }.start()
+    }
+
+    private fun stopLoadingAnimation() {
+        if (!isLoading) return
+        isLoading = false
+        handler.removeCallbacks(loadingRunnable)
+        handler.removeCallbacks(loadingTextRunnable)
+        loadingTextView?.let {
+            try { windowManager?.removeView(it) } catch (e: Exception) { }
+        }
+        loadingTextView = null
+
+        val currentX = params?.x ?: originalX
+        val currentY = params?.y ?: originalY
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                params?.x = (currentX + (originalX - currentX) * t).toInt()
+                params?.y = (currentY + (originalY - currentY) * t).toInt()
+                try { windowManager?.updateViewLayout(floatingView, params) } catch (e: Exception) { }
+            }
+        }.start()
+    }
+
     private fun onBitmapReady(bitmap: Bitmap) {
-        // 立刻显示"分析中..."，等API返回后再一起显示结果和分数
         removeToastView()
-        showAnalyzingText()
+        startLoadingAnimation()
 
         visionApiClient?.analyze(bitmap) { score ->
             handler.post {
+                stopLoadingAnimation()
                 val numericScore = score?.trim()?.toIntOrNull()
                 if (numericScore != null && numericScore < 30) {
                     showFlowerResult()
                 } else {
-                    showTimesUpText()  // 显示GIF + 播放音乐
+                    showTimesUpText()
                 }
-                showScore(score)   // 同时显示分数
+                showScore(score)
             }
         }
     }
@@ -486,6 +607,7 @@ class FloatingWindowService : Service() {
     }
     
     private fun removeToastView() {
+        stopLoadingAnimation()
         removeToastViewOnly()
         removeScoreView()
         
