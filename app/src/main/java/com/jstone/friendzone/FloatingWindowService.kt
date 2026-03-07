@@ -354,6 +354,7 @@ class FloatingWindowService : Service() {
                 val numericScore = trimmed?.toIntOrNull()
                 when {
                     trimmed == null || trimmed.equals("NA", ignoreCase = true) -> showNaResult()
+                    trimmed.equals("NC", ignoreCase = true) -> showBreakupResult()
                     numericScore != null && numericScore < 30 -> showFlowerResult()
                     else -> showTimesUpText()
                 }
@@ -402,6 +403,65 @@ class FloatingWindowService : Service() {
                 restorePassionBrightness()
             }.start()
         }, 5000)
+    }
+
+    private fun showBreakupResult() {
+        removeToastViewOnly()
+
+        val imageView = ImageView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        toastView = imageView
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val displayMetrics = resources.displayMetrics
+        val imgSize = (displayMetrics.widthPixels * 0.8).toInt()
+
+        toastParams = WindowManager.LayoutParams(
+            imgSize, imgSize, layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+
+        applyPassionBrightness()
+        imageView.alpha = 0f
+        windowManager?.addView(toastView, toastParams)
+        imageView.animate().alpha(1f).setDuration(1500).start()
+
+        Glide.with(this).load(R.raw.drink).into(imageView)
+
+        playBreakupSound()
+
+        handler.postDelayed({
+            imageView.animate().alpha(0f).setDuration(1000).withEndAction {
+                removeToastViewOnly()
+                restorePassionBrightness()
+            }.start()
+        }, 5000)
+    }
+
+    private fun playBreakupSound() {
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = null
+            applyPassionVolume()
+            mediaPlayer = MediaPlayer.create(this, R.raw.breakup_cut).apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    mediaPlayer = null
+                }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to play breakup sound", e)
+        }
     }
 
     private fun playFlowerSound() {
