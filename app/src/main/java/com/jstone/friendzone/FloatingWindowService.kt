@@ -44,7 +44,6 @@ class FloatingWindowService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var audioManager: AudioManager? = null
     private var visionApiClient: VisionApiClient? = null
-    private var scoreView: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     // 加载动画相关
@@ -357,7 +356,6 @@ class FloatingWindowService : Service() {
                 } else {
                     showTimesUpText()
                 }
-                showScore(score)
             }
         }
     }
@@ -399,7 +397,6 @@ class FloatingWindowService : Service() {
         handler.postDelayed({
             imageView.animate().alpha(0f).setDuration(1000).withEndAction {
                 removeToastViewOnly()
-                removeScoreView()
             }.start()
         }, 5000)
     }
@@ -420,55 +417,6 @@ class FloatingWindowService : Service() {
         }
     }
 
-    private fun showScore(score: String?) {
-        removeScoreView()
-
-        val displayText = score ?: "分析失败"
-
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        val gifSize = (resources.displayMetrics.widthPixels * 0.8).toInt()
-        val marginPx = (20 * resources.displayMetrics.density).toInt()
-
-        scoreView = TextView(this).apply {
-            text = displayText
-            textSize = 80f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(10f, 5f, 5f, Color.BLACK)
-            setBackgroundColor(Color.TRANSPARENT)
-            gravity = Gravity.CENTER
-        }
-
-        val scoreParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-            y = gifSize / 2 + marginPx
-        }
-
-        windowManager?.addView(scoreView, scoreParams)
-
-        // 兜底：15秒后移除（正常情况下GIF的6s回调会先移除它）
-        handler.postDelayed({ removeScoreView() }, 15_000)
-    }
-
-    private fun removeScoreView() {
-        scoreView?.let {
-            try { windowManager?.removeView(it) } catch (e: Exception) {
-                Log.e(TAG, "Error removing score view", e)
-            }
-        }
-        scoreView = null
-    }
 
     fun showScreenshotSuccess() {
         handler.post {
@@ -567,10 +515,9 @@ class FloatingWindowService : Service() {
         // 播放音乐（最大音量）
         playTimesUpSound()
         
-        // 6秒后移除GIF和分数（但音乐继续播放）
+        // 6秒后移除GIF（但音乐继续播放）
         handler.postDelayed({
             removeToastViewOnly()
-            removeScoreView()
         }, 6000)
     }
     
@@ -609,7 +556,6 @@ class FloatingWindowService : Service() {
     private fun removeToastView() {
         stopLoadingAnimation()
         removeToastViewOnly()
-        removeScoreView()
         
         // 停止音乐并恢复音量
         mediaPlayer?.let { mp ->
