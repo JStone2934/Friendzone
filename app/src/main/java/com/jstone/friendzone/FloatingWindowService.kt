@@ -386,6 +386,7 @@ class FloatingWindowService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
 
+        applyPassionBrightness()
         imageView.alpha = 0f
         windowManager?.addView(toastView, toastParams)
         imageView.animate().alpha(1f).setDuration(1500).start()
@@ -394,10 +395,11 @@ class FloatingWindowService : Service() {
 
         playFlowerSound()
 
-        // 5秒后开始淡出（1秒动画），6秒时移除
+        // 5秒后开始淡出（1秒动画），6秒时移除并恢复亮度
         handler.postDelayed({
             imageView.animate().alpha(0f).setDuration(1000).withEndAction {
                 removeToastViewOnly()
+                restorePassionBrightness()
             }.start()
         }, 5000)
     }
@@ -537,25 +539,52 @@ class FloatingWindowService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
 
+        applyPassionBrightness()
         windowManager?.addView(toastView, toastParams)
 
         Glide.with(this).asGif().load(gifRes).into(imageView)
 
-        handler.postDelayed({ removeToastViewOnly() }, 6000)
+        handler.postDelayed({
+            removeToastViewOnly()
+            restorePassionBrightness()
+        }, 6000)
     }
-    
+
     private fun isPassionMode(): Boolean =
         getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(MainActivity.KEY_PASSION_MODE, false)
 
     private fun applyPassionVolume() {
-        if (isPassionMode()) {
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(MainActivity.KEY_PASSION_MODE, false) &&
+            prefs.getBoolean(MainActivity.KEY_VOLUME_MAX, false)) {
             val am = audioManager ?: return
             val current = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
             val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putInt(MainActivity.KEY_ORIGINAL_VOLUME, current).apply()
+            prefs.edit().putInt(MainActivity.KEY_ORIGINAL_VOLUME, current).apply()
             am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, max, 0)
+        }
+    }
+
+    private fun applyPassionBrightness() {
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(MainActivity.KEY_PASSION_MODE, false) &&
+            prefs.getBoolean(MainActivity.KEY_BRIGHTNESS_MAX, false)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.System.canWrite(this)) return
+            val current = android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128)
+            prefs.edit().putInt(MainActivity.KEY_ORIGINAL_BRIGHTNESS, current).apply()
+            android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 255)
+        }
+    }
+
+    private fun restorePassionBrightness() {
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getInt(MainActivity.KEY_ORIGINAL_BRIGHTNESS, -1)
+        if (saved >= 0) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || android.provider.Settings.System.canWrite(this)) {
+                android.provider.Settings.System.putInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, saved)
+            }
+            prefs.edit().remove(MainActivity.KEY_ORIGINAL_BRIGHTNESS).apply()
         }
     }
 
@@ -591,7 +620,7 @@ class FloatingWindowService : Service() {
     private fun removeToastView() {
         stopLoadingAnimation()
         removeToastViewOnly()
-        
+
         // 停止音乐并恢复音量
         mediaPlayer?.let { mp ->
             try {
