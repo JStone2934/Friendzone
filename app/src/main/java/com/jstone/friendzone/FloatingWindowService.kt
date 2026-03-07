@@ -193,8 +193,7 @@ class FloatingWindowService : Service() {
                     val deltaX = event.rawX - initialTouchX
                     val deltaY = event.rawY - initialTouchY
                     if (deltaX * deltaX + deltaY * deltaY < 25) {
-                        // 点击事件 - 使用无障碍服务截图
-                        takeScreenshotWithAccessibility()
+                        screenshotHelper?.takeScreenshot()
                     }
                     true
                 }
@@ -203,26 +202,6 @@ class FloatingWindowService : Service() {
         }
     }
     
-    private fun takeScreenshotWithAccessibility() {
-        val service = ScreenshotAccessibilityService.getInstance()
-        if (service != null) {
-            // 无障碍服务已启用，直接截图
-            service.takeScreenshot { showScreenshotSuccess() }
-        } else {
-            // 无障碍服务未启用，引导用户开启
-            Log.w(TAG, "Accessibility service not enabled")
-            handler.post {
-                android.widget.Toast.makeText(
-                    this,
-                    "请先开启无障碍服务",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            }
-            // 跳转到无障碍设置页面
-            ScreenshotAccessibilityService.openAccessibilitySettings(this)
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         screenshotHelper?.release()

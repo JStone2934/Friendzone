@@ -1,6 +1,5 @@
 package com.jstone.friendzone
 
-import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -31,69 +30,46 @@ class ScreenshotHelper(private val context: Context, private val onScreenshotSuc
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
     private val handler = Handler(Looper.getMainLooper())
-    
+
     companion object {
         private const val TAG = "ScreenshotHelper"
     }
-    
-    // MediaProjection回调，Android 14+需要
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.d(TAG, "MediaProjection stopped")
-            cleanup()
+            releaseDisplayResources()
         }
     }
-    
+
     fun setMediaProjection(resultCode: Int, data: Intent) {
         Log.d(TAG, "setMediaProjection called with resultCode: $resultCode")
+        releaseDisplayResources()
+        mediaProjection?.let {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                it.unregisterCallback(projectionCallback)
+            }
+            it.stop()
+        }
+
         val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, data)
-        
-        // Android 14+ 需要注册callback
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             mediaProjection?.registerCallback(projectionCallback, handler)
         }
-        
-        Log.d(TAG, "mediaProjection set: ${mediaProjection != null}")
+
+        setupVirtualDisplay()
+        Log.d(TAG, "mediaProjection set: ${mediaProjection != null}, virtualDisplay: ${virtualDisplay != null}")
     }
-    
-    fun takeScreenshot() {
-        Log.d(TAG, "takeScreenshot called, mediaProjection is null: ${mediaProjection == null}")
-        if (mediaProjection == null) {
-            Log.w(TAG, "Media projection is null, requesting permission again")
-            // 静默请求权限，不显示Toast
-            try {
-                // 打开MainActivity重新申请权限
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra("requestScreenCapture", true)
-                }
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to start activity for permission request", e)
-                Toast.makeText(context, "无法打开权限申请页面: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
-        
-        try {
-            captureScreen()
-        } catch (e: Exception) {
-            Log.e(TAG, "Screenshot failed", e)
-            Toast.makeText(context, "截屏失败: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-    
-    private fun captureScreen() {
+
+    private fun setupVirtualDisplay() {
         val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        
         val width: Int
         val height: Int
         val density: Int
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windowMetrics = windowManager.currentWindowMetrics
-            val bounds = windowMetrics.bounds
+            val bounds = windowManager.currentWindowMetrics.bounds
             width = bounds.width()
             height = bounds.height()
             density = context.resources.configuration.densityDpi
@@ -105,93 +81,106 @@ class ScreenshotHelper(private val context: Context, private val onScreenshotSuc
             height = metrics.heightPixels
             density = metrics.densityDpi
         }
-        
+
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        
         virtualDisplay = mediaProjection?.createVirtualDisplay(
             "ScreenCapture",
             width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface, null, null
         )
-        
-        Handler(Looper.getMainLooper()).postDelayed({
-            val image = imageReader?.acquireLatestImage()
-            if (image != null) {
-                val bitmap = imageToBitmap(image)
-                image.close()
-                saveBitmap(bitmap)
-                cleanup()
-            } else {
-                Toast.makeText(context, "截图失败", Toast.LENGTH_SHORT).show()
-                cleanup()
+    }
+
+    fun takeScreenshot() {
+        if (mediaProjection == null) {
+            Log.w(TAG, "Media projection is null, requesting permission again")
+            try {
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("requestScreenCapture", true)
+                }
+                context.startActivity(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start activity for permission request", e)
+            }
+            return
+        }
+
+        if (virtualDisplay == null || imageReader == null) {
+            setupVirtualDisplay()
+        }
+
+        // 等一帧刷新再取图
+        handler.postDelayed({
+            try {
+                val image = imageReader?.acquireLatestImage()
+                if (image != null) {
+                    val bitmap = imageToBitmap(image)
+                    image.close()
+                    saveBitmap(bitmap)
+                } else {
+                    Toast.makeText(context, "截图失败", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Screenshot failed", e)
+                Toast.makeText(context, "截屏失败: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }, 100)
     }
-    
+
     private fun imageToBitmap(image: Image): Bitmap {
         val planes = image.planes
         val buffer: ByteBuffer = planes[0].buffer
         val pixelStride = planes[0].pixelStride
         val rowStride = planes[0].rowStride
         val rowPadding = rowStride - pixelStride * image.width
-        
+
         val bitmap = Bitmap.createBitmap(
             image.width + rowPadding / pixelStride,
             image.height,
             Bitmap.Config.ARGB_8888
         )
         bitmap.copyPixelsFromBuffer(buffer)
-        
-        return if (rowPadding == 0) {
-            bitmap
-        } else {
-            Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
-        }
+
+        return if (rowPadding == 0) bitmap
+        else Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
     }
-    
+
     private fun saveBitmap(bitmap: Bitmap) {
         try {
             val timestamp = System.currentTimeMillis()
             val filename = "Screenshot_$timestamp.png"
-            
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Screenshots")
                 }
-                
                 val uri: Uri? = context.contentResolver.insert(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    contentValues
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues
                 )
-                
                 uri?.let {
-                    context.contentResolver.openOutputStream(it)?.use { outputStream ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+                    context.contentResolver.openOutputStream(it)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                     }
                     Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
                     onScreenshotSuccess?.invoke()
                 }
             } else {
-                val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val screenshotsDir = File(picturesDir, "Screenshots")
-                if (!screenshotsDir.exists()) {
-                    screenshotsDir.mkdirs()
-                }
-                
+                val screenshotsDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "Screenshots"
+                )
+                if (!screenshotsDir.exists()) screenshotsDir.mkdirs()
                 val file = File(screenshotsDir, filename)
-                FileOutputStream(file).use { outputStream ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
-                
-                // 通知媒体库更新
-                val contentValues = ContentValues().apply {
+                val cv = ContentValues().apply {
                     put(MediaStore.Images.Media.DATA, file.absolutePath)
                 }
-                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                
+                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
                 Toast.makeText(context, "截图已保存", Toast.LENGTH_SHORT).show()
                 onScreenshotSuccess?.invoke()
             }
@@ -200,23 +189,18 @@ class ScreenshotHelper(private val context: Context, private val onScreenshotSuc
             Toast.makeText(context, "保存截图失败: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
-    
-    private fun cleanup() {
+
+    // 只释放 VirtualDisplay/ImageReader，保留 MediaProjection
+    private fun releaseDisplayResources() {
         virtualDisplay?.release()
         imageReader?.close()
         virtualDisplay = null
         imageReader = null
-        
-        // MediaProjection只能使用一次，使用后必须释放并重新请求
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            mediaProjection?.unregisterCallback(projectionCallback)
-        }
-        mediaProjection?.stop()
-        mediaProjection = null
     }
-    
+
+    // 完全释放所有资源（服务销毁时调用）
     fun release() {
-        cleanup()
+        releaseDisplayResources()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             mediaProjection?.unregisterCallback(projectionCallback)
         }

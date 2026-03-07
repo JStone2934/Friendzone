@@ -1,9 +1,11 @@
 package com.jstone.friendzone
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,36 +27,42 @@ import androidx.core.content.ContextCompat
 import com.jstone.friendzone.ui.theme.FriendzoneTheme
 
 class MainActivity : ComponentActivity() {
-    
+
     companion object {
         private const val TAG = "MainActivity"
     }
-    
+
     private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.entries.all { it.value }
-        if (allGranted) {
-            checkAndRequestOverlayPermission()
-        } else {
+        if (!allGranted) {
             Toast.makeText(this, "需要存储权限才能保存截图", Toast.LENGTH_LONG).show()
-            checkAndRequestOverlayPermission()
         }
+        checkAndRequestOverlayPermission()
     }
-    
+
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (Settings.canDrawOverlays(this)) {
-                checkAccessibilityAndStart()
-            } else {
-                Toast.makeText(this, "需要悬浮窗权限才能显示悬浮按钮", Toast.LENGTH_LONG).show()
-                checkAccessibilityAndStart()
-            }
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "需要悬浮窗权限才能显示悬浮按钮", Toast.LENGTH_LONG).show()
         }
+        requestScreenCapturePermission()
     }
-    
+
+    private val screenCapturePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            startFloatingService(result.resultCode, result.data!!)
+        } else {
+            Toast.makeText(this, "需要截图权限才能使用此功能", Toast.LENGTH_LONG).show()
+            startFloatingService(null, null)
+        }
+        finish()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -68,70 +76,68 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        
+
         Log.d(TAG, "MainActivity onCreate")
+
+        // 如果是被 ScreenshotHelper 重新拉起来补授权的
+        if (intent.getBooleanExtra("requestScreenCapture", false)) {
+            requestScreenCapturePermission()
+            return
+        }
+
         requestAllPermissions()
     }
-    
+
     private fun requestAllPermissions() {
-        // 首先请求存储权限
         val permissionsToRequest = mutableListOf<String>()
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Android 13+ 使用 READ_MEDIA_IMAGES
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) 
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES)
                 != PackageManager.PERMISSION_GRANTED) {
                 permissionsToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
             }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) 
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
                 permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
-            // Android 12 及以下使用 READ_EXTERNAL_STORAGE
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) 
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
                 permissionsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
         }
-        
+
         if (permissionsToRequest.isNotEmpty()) {
             storagePermissionLauncher.launch(permissionsToRequest.toTypedArray())
         } else {
             checkAndRequestOverlayPermission()
         }
     }
-    
+
     private fun checkAndRequestOverlayPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!Settings.canDrawOverlays(this)) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                overlayPermissionLauncher.launch(intent)
-            } else {
-                checkAccessibilityAndStart()
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            overlayPermissionLauncher.launch(intent)
         } else {
-            checkAccessibilityAndStart()
+            requestScreenCapturePermission()
         }
     }
-    
-    private fun checkAccessibilityAndStart() {
-        if (!ScreenshotAccessibilityService.isServiceEnabled(this)) {
-            // 无障碍服务未开启，引导用户开启
-            Toast.makeText(this, "请在设置中开启 Friendzone 的无障碍服务以启用截图功能", Toast.LENGTH_LONG).show()
-            ScreenshotAccessibilityService.openAccessibilitySettings(this)
-        }
-        
-        // 无论无障碍服务是否开启，都启动悬浮窗服务
-        startFloatingService()
-        finish()
+
+    private fun requestScreenCapturePermission() {
+        val mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCapturePermissionLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
     }
-    
-    private fun startFloatingService() {
-        val intent = Intent(this, FloatingWindowService::class.java)
+
+    private fun startFloatingService(resultCode: Int?, data: Intent?) {
+        val intent = Intent(this, FloatingWindowService::class.java).apply {
+            if (resultCode != null && data != null) {
+                putExtra(FloatingWindowService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(FloatingWindowService.EXTRA_DATA, data)
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
